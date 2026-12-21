@@ -75,7 +75,12 @@
   </section>
 
   <section class="grid">
-    <div class="panel"><h2 id="lblDisks">Storage Volumes</h2><div id="disksBox"></div><h2 style="margin-top:16px;" id="lblAlerts">Threshold Alerts</h2><div id="alertsBox"></div></div>
+    <div class="panel">
+      <h2 id="lblChart">Real-Time CPU &amp; RAM History (%)</h2>
+      <div id="histChart" style="height:150px;background:var(--surface-2);border-radius:9px;padding:8px;margin-bottom:14px;"></div>
+      <h2 id="lblDisks">Storage Volumes</h2><div id="disksBox"></div>
+      <h2 style="margin-top:14px;" id="lblAlerts">Threshold Alerts</h2><div id="alertsBox"></div>
+    </div>
     <div class="panel"><h2 id="lblProcs">Top Processes by Memory</h2><table><thead><tr><th>PID</th><th>Process</th><th>RAM (MB)</th></tr></thead><tbody id="procsBody"></tbody></table></div>
   </section>
 </div>
@@ -124,15 +129,37 @@ function render(m) {
   document.getElementById("procsBody").innerHTML = (m.topProcesses || []).slice(0, 8).map(p => `
     <tr><td class="mono">${p.pid}</td><td>${esc(p.name)}</td><td class="mono">${p.memoryMb} MB</td></tr>`).join("");
 }
+function renderHistory(hist) {
+  const box = document.getElementById("histChart");
+  if (!box || !hist || hist.length < 2) return;
+  const w = 480, h = 130;
+  const pts = fn => hist.map((x, i) => `${((i / (hist.length - 1)) * (w - 16) + 8).toFixed(1)},${(h - 10 - (Math.min(100, fn(x)) / 100) * (h - 20)).toFixed(1)}`).join(" ");
+  box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%">
+    <polyline fill="none" stroke="#3b82f6" stroke-width="2.4" points="${pts(x => x.cpuUsagePct)}"/>
+    <polyline fill="none" stroke="#06b6d4" stroke-width="2.4" stroke-dasharray="4 3" points="${pts(x => x.memoryUsedPct)}"/>
+  </svg>`;
+}
 async function poll() {
-  if (!token) { document.getElementById("dashView").style.display = "none"; document.getElementById("loginView").style.display = "block"; return; }
-  const res = await fetch("/api/metrics/live", { headers: { Authorization: "Bearer " + token } });
-  if (res.status === 401) { token = ""; localStorage.removeItem("sd_token"); poll(); return; }
-  render(await res.json());
+  const st = await fetch("/api/auth/status").then(r => r.json()).catch(() => ({ needsSetup: false }));
+  if (st.needsSetup || !token) {
+    document.getElementById("dashView").style.display = "none";
+    document.getElementById("loginView").style.display = "block";
+    document.getElementById("btnLogin").dataset.mode = st.needsSetup ? "setup" : "login";
+    document.getElementById("btnLogin").textContent = st.needsSetup ? "Create Admin Password (≥10 chars)" : "Sign In";
+    return;
+  }
+  const [liveRes, histRes] = await Promise.all([
+    fetch("/api/metrics/live", { headers: { Authorization: "Bearer " + token } }),
+    fetch("/api/metrics/history", { headers: { Authorization: "Bearer " + token } })
+  ]);
+  if (liveRes.status === 401) { token = ""; localStorage.removeItem("sd_token"); poll(); return; }
+  render(await liveRes.json());
+  if (histRes.ok) renderHistory(await histRes.json());
 }
 document.getElementById("btnLogin").onclick = async () => {
-  const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: document.getElementById("inpPass").value }) });
-  if (!res.ok) { document.getElementById("loginErr").textContent = "Invalid password"; return; }
+  const mode = document.getElementById("btnLogin").dataset.mode === "setup" ? "/api/auth/setup" : "/api/auth/login";
+  const res = await fetch(mode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: document.getElementById("inpPass").value }) });
+  if (!res.ok) { document.getElementById("loginErr").textContent = mode.includes("setup") ? "Password must be at least 10 characters." : "Invalid password."; return; }
   const data = await res.json(); token = data.token; localStorage.setItem("sd_token", token); poll();
 };
 document.getElementById("btnLang").onclick = () => { lang = lang === "en" ? "tr" : "en"; applyLang(); };

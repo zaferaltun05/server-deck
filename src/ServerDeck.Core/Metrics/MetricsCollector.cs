@@ -34,10 +34,39 @@ public sealed class MetricsCollector
     private readonly LinkedList<ServerMetricsSnapshot> _ring = new();
     private readonly int _capacity;
     private readonly object _gate = new();
-    private long _prevProcTotal;
-    private long _prevProcIdle;
+    private ulong _prevCpuTotal;
+    private ulong _prevCpuIdle;
+    private bool _hasCpuBaseline;
 
-    public MetricsCollector(int maxHistoryPoints = 120) => _capacity = Math.Max(10, maxHistoryPoints);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME { public uint Low; public uint High; public ulong ToUInt64() => ((ulong)High << 32) | Low; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(out FILETIME idleTime, out FILETIME kernelTime, out FILETIME userTime);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    public MetricsCollector(int maxHistoryPoints = 120)
+    {
+        _capacity = Math.Max(10, maxHistoryPoints);
+        // Prime CPU delta baseline immediately
+        ReadCpuUsagePct();
+    }
 
     public ServerMetricsSnapshot Sample(AlertThresholds? thresholds = null)
     {
@@ -129,8 +158,31 @@ public sealed class MetricsCollector
         return alerts;
     }
 
-    private double ReadCpuUsagePct()
+    public double ReadCpuUsagePct()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            if (GetSystemTimes(out var idleFt, out var kernelFt, out var userFt))
+            {
+                ulong idle = idleFt.ToUInt64();
+                ulong total = kernelFt.ToUInt64() + userFt.ToUInt64();
+                lock (_gate)
+                {
+                    if (!_hasCpuBaseline)
+                    {
+                        _prevCpuIdle = idle; _prevCpuTotal = total; _hasCpuBaseline = true;
+                        return 0.0;
+                    }
+                    ulong dTotal = total >= _prevCpuTotal ? total - _prevCpuTotal : 0;
+                    ulong dIdle = idle >= _prevCpuIdle ? idle - _prevCpuIdle : 0;
+                    _prevCpuIdle = idle; _prevCpuTotal = total;
+                    if (dTotal > 0)
+                        return Math.Round(Math.Clamp((1.0 - (double)dIdle / dTotal) * 100.0, 0.0, 100.0), 1);
+                }
+            }
+            return 0.0;
+        }
+
         if (OperatingSystem.IsLinux() && File.Exists("/proc/stat"))
         {
             try
@@ -138,13 +190,17 @@ public sealed class MetricsCollector
                 string? line = File.ReadLines("/proc/stat").FirstOrDefault();
                 if (line is not null && line.StartsWith("cpu ", StringComparison.Ordinal))
                 {
-                    var nums = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(long.Parse).ToArray();
-                    long idle = nums[3] + (nums.Length > 4 ? nums[4] : 0);
-                    long total = nums.Sum();
-                    long dTotal = total - _prevProcTotal;
-                    long dIdle = idle - _prevProcIdle;
-                    _prevProcTotal = total; _prevProcIdle = idle;
-                    if (dTotal > 0) return Math.Round((1.0 - (double)dIdle / dTotal) * 100.0, 1);
+                    var nums = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(ulong.Parse).ToArray();
+                    ulong idle = nums[3] + (nums.Length > 4 ? nums[4] : 0);
+                    ulong total = 0; foreach (var n in nums) total += n;
+                    lock (_gate)
+                    {
+                        if (!_hasCpuBaseline) { _prevCpuIdle = idle; _prevCpuTotal = total; _hasCpuBaseline = true; return 0.0; }
+                        ulong dTotal = total >= _prevCpuTotal ? total - _prevCpuTotal : 0;
+                        ulong dIdle = idle >= _prevCpuIdle ? idle - _prevCpuIdle : 0;
+                        _prevCpuIdle = idle; _prevCpuTotal = total;
+                        if (dTotal > 0) return Math.Round(Math.Clamp((1.0 - (double)dIdle / dTotal) * 100.0, 0.0, 100.0), 1);
+                    }
                 }
             }
             catch { }
@@ -152,8 +208,19 @@ public sealed class MetricsCollector
         return 0.0;
     }
 
-    private static (double UsedMb, double TotalMb) ReadMemoryMb()
+    public static (double UsedMb, double TotalMb) ReadMemoryMb()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref mem) && mem.ullTotalPhys > 0)
+            {
+                double total = mem.ullTotalPhys / 1_048_576.0;
+                double used = (mem.ullTotalPhys - mem.ullAvailPhys) / 1_048_576.0;
+                return (Math.Max(0, used), total);
+            }
+        }
+
         if (OperatingSystem.IsLinux() && File.Exists("/proc/meminfo"))
         {
             try
