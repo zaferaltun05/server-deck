@@ -1,0 +1,14 @@
+[Unit]
+Description=ServerDeck Self-Hosted Monitoring Panel
+After=network.target
+
+[Service]
+Type=simple
+User=serverdeck
+WorkingDirectory=/opt/server-deck
+Environment=SERVERDECK_BIND=http://127.0.0.1:8080
+ExecStart=/opt/server-deck/server-deck
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

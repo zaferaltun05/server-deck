@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore
+        run: dotnet restore src/ServerDeck.Server/ServerDeck.Server.csproj && dotnet restore tests/ServerDeck.Core.Tests/ServerDeck.Core.Tests.csproj
+      - name: Build
+        run: dotnet build src/ServerDeck.Server/ServerDeck.Server.csproj --configuration Release --no-restore
+      - name: Test
+        run: dotnet test tests/ServerDeck.Core.Tests/ServerDeck.Core.Tests.csproj --configuration Release --no-restore --verbosity normal

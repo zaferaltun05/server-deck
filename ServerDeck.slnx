@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ServerDeck.Core/ServerDeck.Core.csproj" />
+    <Project Path="src/ServerDeck.Server/ServerDeck.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ServerDeck.Core.Tests/ServerDeck.Core.Tests.csproj" />
+  </Folder>
+</Solution>
