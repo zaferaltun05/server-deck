@@ -83,7 +83,7 @@ app.MapGet("/api/metrics/history", (HttpContext ctx) =>
     return Results.Ok(collector.GetHistory());
 });
 
-Console.WriteLine($"ServerDeck v1.2.0 listening on {listenUrl} (First-time setup: {authStore.NeedsSetup})");
+Console.WriteLine($"ServerDeck v1.2.1 listening on {listenUrl} (First-time setup: {authStore.NeedsSetup})");
 app.Run();
 bgCts.Cancel();
 

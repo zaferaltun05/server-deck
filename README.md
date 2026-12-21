@@ -1,8 +1,13 @@
-# ServerDeck (`v1.2.0`)
+# ServerDeck (`v1.2.1`)
 
 **Single-binary self-hosted server monitoring panel (.NET 10 ASP.NET Core Minimal API + RackPulse Web UI).**
 
 > [Türkçe Dokümantasyon (README.tr.md)](README.tr.md)
+
+## Download
+**[Download ServerDeck-1.2.1-win-x64.zip](https://github.com/zaferaltun05/server-deck/releases/download/v1.2.1/ServerDeck-1.2.1-win-x64.zip)** ([all releases](https://github.com/zaferaltun05/server-deck/releases))
+
+Unzip and run `server-deck.exe` and open `http://127.0.0.1:8080`. The executable is not code-signed, so Windows SmartScreen may ask for confirmation the first time. Verify the zip with `SHA256SUMS.txt`: `Get-FileHash .\ServerDeck-1.2.1-win-x64.zip -Algorithm SHA256`.
 
 ## Screenshots
 ![ServerDeck RackPulse Dark EN](docs/screenshots/app-dark-en.png)
@@ -16,7 +21,8 @@
 - **Deployment Ready:** Includes non-root `deploy/Dockerfile` and `deploy/server-deck.service` (systemd).
 
 ## System Requirements
-- Linux (x64/arm64) or Windows 10/11 with **.NET 10 ASP.NET Core Runtime**, or Docker.
+- Release zip: Windows 10/11 (x64), no .NET installation needed.
+- Linux (x64/arm64): Docker, or from source with the **.NET 10 SDK**.
 
 ## Installation & Usage
 ```bash
